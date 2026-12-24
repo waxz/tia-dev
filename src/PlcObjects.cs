@@ -23,6 +23,8 @@ namespace OpennessCli
         public string Folder;
         public string Name;
         public string Detail;
+        /// <summary>The detail as separate values, for 'serve'.</summary>
+        public Dictionary<string, object> Facts = new Dictionary<string, object>();
         public Action<FileInfo> Export;
         public IGenerateSource Source;
         /// <summary>SimaticSD text export into a folder; null where TIA offers none.</summary>
@@ -106,6 +108,12 @@ namespace OpennessCli
                     {
                         Folder = folder,
                         Name = b.Name,
+                        Facts = new Dictionary<string, object>
+                        {
+                            { "type", b.GetType().Name }, { "number", b.Number },
+                            { "language", b.ProgrammingLanguage.ToString() },
+                            { "consistent", b.IsConsistent }, { "protected", b.IsKnowHowProtected }
+                        },
                         Detail = $"{b.GetType().Name,-12} {b.Number,6}  {b.ProgrammingLanguage,-8}" +
                                  (b.IsConsistent ? "" : " not compiled") +
                                  (b.IsKnowHowProtected ? " protected" : ""),
@@ -136,6 +144,7 @@ namespace OpennessCli
                     {
                         Folder = folder,
                         Name = t.Name,
+                        Facts = new Dictionary<string, object> { { "consistent", t.IsConsistent } },
                         Detail = t.IsConsistent ? "" : "not compiled",
                         Export = file => t.Export(file, ExportOptions.WithDefaults),
                         Source = t,
@@ -164,6 +173,7 @@ namespace OpennessCli
                     {
                         Folder = folder,
                         Name = t.Name,
+                        Facts = new Dictionary<string, object> { { "tags", t.Tags.Count } },
                         Detail = $"{t.Tags.Count} tags",
                         Export = file => t.Export(file, ExportOptions.WithDefaults)
                     })

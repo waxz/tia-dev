@@ -10,13 +10,15 @@ namespace OpennessCli
     {
         private static string apiDirectory;
 
-        [STAThread]
-        private static int Main(string[] argv)
+        /// <summary>Entry point, called by the launcher (launcher/Launcher.cs).</summary>
+        private static int Run(string[] argv)
         {
             // Register before any method that mentions a Siemens type is compiled.
-            AppDomain.CurrentDomain.AssemblyResolve += Resolve;
+            LoadOpennessOnDemand();
             return Start(argv);
         }
+
+        internal static void LoadOpennessOnDemand() => AppDomain.CurrentDomain.AssemblyResolve += Resolve;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static int Start(string[] argv) => Cli.Run(argv);

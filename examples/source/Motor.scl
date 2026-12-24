@@ -1,0 +1,22 @@
+FUNCTION_BLOCK "Motor"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      start : Bool;
+      stop : Bool;
+   END_VAR
+   VAR_OUTPUT
+      status : "MotorStatus";
+   END_VAR
+   VAR
+      lastStart : Bool;
+   END_VAR
+BEGIN
+   IF #stop THEN
+      #status.running := FALSE;
+   ELSIF #start AND NOT #lastStart THEN
+      #status.running := TRUE;
+      #status.starts := #status.starts + 1;
+   END_IF;
+   #lastStart := #start;
+END_FUNCTION_BLOCK

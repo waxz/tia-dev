@@ -17,7 +17,7 @@ namespace OpennessCli
         private static readonly HashSet<string> Flags = new HashSet<string>
         {
             "ui", "save", "no-save", "yes", "allow-stop", "no-start", "hardware", "software", "changes",
-            "keep", "with-deps", "upgrade", "trust-plc", "help"
+            "keep", "with-deps", "upgrade", "trust-plc", "list-answers", "help"
         };
 
         private readonly List<string> words = new List<string>();
@@ -40,8 +40,9 @@ namespace OpennessCli
 
                 var name = word.Substring(2);
                 if (Flags.Contains(name)) options[name] = "";
-                else if (i + 1 < list.Count) options[name] = list[++i];
-                else throw new UsageException($"--{name} needs a value");
+                else if (i + 1 >= list.Count) throw new UsageException($"--{name} needs a value");
+                else if (name == "answer" && options.ContainsKey(name)) options[name] += "\n" + list[++i];
+                else options[name] = list[++i];
             }
         }
 
@@ -55,6 +56,9 @@ namespace OpennessCli
 
         public string Need(int index, string what) =>
             this[index] ?? throw new UsageException($"missing {what}");
+
+        /// <summary>Every value of a repeatable option.</summary>
+        public IEnumerable<string> All(string name) => Get(name)?.Split('\n') ?? new string[0];
 
         public string NeedOption(string name) =>
             Get(name) ?? throw new UsageException($"missing --{name}");

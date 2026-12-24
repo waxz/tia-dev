@@ -21,8 +21,10 @@ namespace OpennessCli
             switch (action)
             {
                 case "list":
-                    foreach (var item in Matching(kind.List(scope), args.Get("name")))
-                        Console.WriteLine($"{item.Path,-48} {item.Detail}".TrimEnd());
+                    var listed = Matching(kind.List(scope), args.Get("name")).ToList();
+                    foreach (var item in listed) Console.WriteLine($"{item.Path,-48} {item.Detail}".TrimEnd());
+                    Reply.Data = listed.Select(i => new Dictionary<string, object>(i.Facts)
+                        { { "name", i.Name }, { "folder", i.Folder } }).ToList();
                     return 0;
 
                 case "export":
@@ -46,7 +48,7 @@ namespace OpennessCli
             }
         }
 
-        private static IEnumerable<Item> Matching(IEnumerable<Item> items, string wildcard)
+        internal static IEnumerable<Item> Matching(IEnumerable<Item> items, string wildcard)
         {
             if (wildcard == null) return items;
             var pattern = "^" + Regex.Escape(wildcard).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
@@ -56,6 +58,8 @@ namespace OpennessCli
         private static int Export(IEnumerable<Item> items, string wildcard, string root, bool documents)
         {
             int done = 0, failed = 0;
+            var written = new List<string>();
+            Reply.Data = written;
             foreach (var item in Matching(items, wildcard).ToList())
             {
                 var folder = item.Folder.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)
@@ -63,7 +67,7 @@ namespace OpennessCli
                 Directory.CreateDirectory(folder);
                 if (documents)
                 {
-                    if (ExportDocuments(item, new DirectoryInfo(folder))) done++;
+                    if (ExportDocuments(item, new DirectoryInfo(folder), written)) done++;
                     else failed++;
                     continue;
                 }
@@ -78,6 +82,7 @@ namespace OpennessCli
                     file.Delete();
                     File.Move(temporary.FullName, file.FullName);
                     Console.WriteLine(file.FullName);
+                    written.Add(file.FullName);
                     done++;
                 }
                 catch (EngineeringException e)
@@ -90,7 +95,7 @@ namespace OpennessCli
             return failed == 0 ? 0 : 1;
         }
 
-        private static bool ExportDocuments(Item item, DirectoryInfo folder)
+        private static bool ExportDocuments(Item item, DirectoryInfo folder, List<string> written)
         {
             if (item.ExportDocuments == null)
                 throw new UsageException("--format sd exports blocks and types only");
@@ -112,6 +117,7 @@ namespace OpennessCli
                     File.Delete(target);
                     exported.MoveTo(target);
                     Console.WriteLine(target);
+                    written.Add(target);
                 }
                 return true;
             }
@@ -126,17 +132,17 @@ namespace OpennessCli
             }
         }
 
-        private static string FileName(string name) =>
+        internal static string FileName(string name) =>
             string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
-        private sealed class ImportFile
+        internal sealed class ImportFile
         {
             public FileInfo File;
             public string Folder;
         }
 
         /// <summary>Files as given; a directory contributes its XML and SimaticSD files, subdirectories becoming groups.</summary>
-        private static List<ImportFile> Expand(IReadOnlyList<string> paths, string folder)
+        internal static List<ImportFile> Expand(IReadOnlyList<string> paths, string folder)
         {
             if (paths.Count == 0) throw new UsageException("missing files to import");
             var files = new List<ImportFile>();
@@ -165,7 +171,7 @@ namespace OpennessCli
         }
 
         /// <summary>Retries while something succeeds, so dependencies need no ordering. Returns failures.</summary>
-        private static int ImportAll(List<ImportFile> files, Action<ImportFile> import)
+        internal static int ImportAll(List<ImportFile> files, Action<ImportFile> import)
         {
             var pending = files.ToList();
             var errors = new Dictionary<ImportFile, string>();
@@ -192,6 +198,11 @@ namespace OpennessCli
             foreach (var source in pending)
                 Console.Error.WriteLine($"failed: {source.File.FullName}: {errors[source]}");
             Console.Error.WriteLine($"{files.Count - pending.Count} imported, {pending.Count} failed");
+            Reply.Data = new
+            {
+                imported = files.Except(pending).Select(f => f.File.FullName).ToList(),
+                failed = pending.Select(f => new { file = f.File.FullName, error = errors[f] }).ToList()
+            };
             return pending.Count;
         }
 
@@ -257,7 +268,9 @@ namespace OpennessCli
         {
             if (args.Need(1, "list") != "list") throw new UsageException("units list");
             var software = Plc.Find(session.Project, args.Get("device")).Software;
-            foreach (var unit in Scope.Units(software)) Console.WriteLine(unit.Name);
+            var names = Scope.Units(software).Select(u => u.Name).ToList();
+            foreach (var name in names) Console.WriteLine(name);
+            Reply.Data = names;
             return 0;
         }
 
@@ -270,19 +283,31 @@ namespace OpennessCli
             if (target == null) throw new InvalidOperationException("This object cannot be compiled");
 
             var result = target.Compile();
-            Print(result.Messages, 0);
+            var messages = new List<object>();
+            Print(result.Messages, 0, messages);
+            Reply.Data = new
+            {
+                state = result.State.ToString(),
+                errors = result.ErrorCount,
+                warnings = result.WarningCount,
+                messages
+            };
             Console.WriteLine($"{result.State}: {result.ErrorCount} error(s), {result.WarningCount} warning(s)");
             session.Changed();
             return result.ErrorCount == 0 ? 0 : 1;
         }
 
-        private static void Print(CompilerResultMessageComposition messages, int depth)
+        private static void Print(CompilerResultMessageComposition messages, int depth, List<object> all)
         {
             foreach (var message in messages)
             {
                 var text = string.Join(" ", new[] { message.Path, message.Description }.Where(s => !string.IsNullOrEmpty(s)));
-                if (text.Length > 0) Console.WriteLine($"{new string(' ', depth * 2)}{message.State}: {text}");
-                Print(message.Messages, depth + 1);
+                if (text.Length > 0)
+                {
+                    Console.WriteLine($"{new string(' ', depth * 2)}{message.State}: {text}");
+                    all.Add(new { state = message.State.ToString(), text, depth });
+                }
+                Print(message.Messages, depth + 1, all);
             }
         }
     }

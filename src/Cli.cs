@@ -15,6 +15,7 @@ namespace OpennessCli
 Session
   info                                   installed API, user group, running TIA Portals
   shell                                  read commands from stdin; TIA and the project stay open
+  serve                                  the same for programs: JSON in, JSON out (see python/)
 
 Project
   project info                           name, path, PLCs
@@ -24,6 +25,8 @@ Project
   devices                                stations and their modules
   catalog <text>                         search the hardware catalog for type identifiers
   device add <typeIdentifier> <name> [station]
+  device plug <typeIdentifier> <name> <slot> [--device <plc>]   add a module to the PLC's rack
+  device ip <address> [--mask <mask>] [--device <plc>]          address of the PLC's first interface
 
 PLC software (--device <plc> when the project has more than one; --unit <name> for a software unit)
   units list
@@ -39,6 +42,8 @@ Target (changes a PLC)
   interfaces                             download modes, PC interfaces and target interfaces
   download --mode <m> --interface <i> [--number <n>] [--target <t>] --yes
            [--allow-stop] [--no-start] [--hardware] [--changes] [--trust-plc]
+           [--answer <question>=<choice>]...   reply to a question TIA asks during the download
+  download --list-answers                every question and its choices; connects to nothing
            the PLC password is read from the TIA_PLC_PASSWORD environment variable
 
 Options
@@ -63,7 +68,12 @@ Exit code: 0 done, 1 failed, 2 wrong usage.";
                 }
 
                 using (var session = new Session(args))
-                    return command == "shell" ? Shell(session) : Execute(session, args);
+                {
+                    if (command == "shell") return Shell(session);
+                    if (command != "serve") return Execute(session, args);
+                    Serve.RunOnStandardStreams(request => InSession(session, request), Report);
+                    return 0;
+                }
             }
             catch (Exception e)
             {
@@ -86,12 +96,7 @@ Exit code: 0 done, 1 failed, 2 wrong usage.";
                 int code;
                 try
                 {
-                    var args = new Args(Args.Tokenize(line));
-                    var global = args.OptionNames.FirstOrDefault(o =>
-                        o == "project" || o == "attach" || o == "ui" || o == "upgrade" || o == "save" || o == "no-save");
-                    if (global != null) throw new UsageException($"--{global} belongs on the 'tia shell' command line");
-                    if (args[0] == "help") { Console.WriteLine(Help); continue; }
-                    code = Execute(session, args);
+                    code = InSession(session, new Args(Args.Tokenize(line)));
                 }
                 catch (Exception e)
                 {
@@ -103,6 +108,17 @@ Exit code: 0 done, 1 failed, 2 wrong usage.";
                 if (code != 0 && Console.IsInputRedirected) break;
             }
             return worst;
+        }
+
+        /// <summary>One command of 'shell' or 'serve', which share the session of the command line.</summary>
+        private static int InSession(Session session, Args args)
+        {
+            var global = args.OptionNames.FirstOrDefault(o =>
+                o == "project" || o == "attach" || o == "ui" || o == "upgrade" || o == "save" || o == "no-save");
+            if (global != null) throw new UsageException($"--{global} belongs on the 'tia shell' or 'serve' command line");
+            if (args[0] != "help") return Execute(session, args);
+            Console.WriteLine(Help);
+            return 0;
         }
 
         private static int Execute(Session session, Args args)
@@ -138,6 +154,12 @@ Exit code: 0 done, 1 failed, 2 wrong usage.";
             }
 
             IList<TiaPortalProcess> processes = TiaPortal.GetProcesses();
+            Reply.Data = new
+            {
+                openness = Program.BuiltAgainst().ToString(),
+                processes = processes.Select(p => new
+                    { id = p.Id, mode = p.Mode.ToString(), project = p.ProjectPath?.FullName }).ToList()
+            };
             Console.WriteLine($"Running     {processes.Count} TIA Portal process(es)");
             foreach (var p in processes)
                 Console.WriteLine($"  {p.Id,6}  {p.Mode,-20} {p.ProjectPath?.FullName ?? "(no project)"}");

@@ -1,16 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>Library</OutputType>
     <TargetFramework>net48</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <AssemblyName>tia</AssemblyName>
+    <AssemblyName>tia.core</AssemblyName>
     <RootNamespace>OpennessCli</RootNamespace>
     <TiaVersion Condition="'$(TiaVersion)' == ''">21</TiaVersion>
     <TiaLocation Condition="'$(TiaLocation)' == ''">$([MSBuild]::GetRegistryValueFromView('HKEY_LOCAL_MACHINE\SOFTWARE\Siemens\Automation\_InstalledSW\TIAP$(TiaVersion)\Global', 'Path', '', RegistryView.Registry64))</TiaLocation>
     <TiaApi Condition="'$(TiaApi)' == ''">$(TiaLocation)\PublicAPI\V$(TiaVersion)\net48</TiaApi>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests\**;launcher\**" />
+    <!-- Brings tia.exe into the output folder. No code here depends on it. -->
+    <ProjectReference Include="launcher\Launcher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
 
   <!-- Not copied next to the exe: Openness must load the installed assemblies (see Program.Resolve). -->
   <ItemGroup>

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security;
 using Siemens.Engineering.Connection;
 using Siemens.Engineering.Download;
-using Siemens.Engineering.Download.Configurations;
 using Siemens.Engineering.Online.Configurations;
 
 namespace OpennessCli
@@ -21,12 +20,19 @@ namespace OpennessCli
 
         public static int Interfaces(Session session, Args args)
         {
+            var found = new List<object>();
+            Reply.Data = found;
             foreach (var mode in Provider(session, args).Configuration.Modes)
             {
                 Console.WriteLine($"mode \"{mode.Name}\"");
                 foreach (var pc in mode.PcInterfaces)
                 {
                     Console.WriteLine($"  interface \"{pc.Name}\" number {pc.Number}");
+                    found.Add(new
+                    {
+                        mode = mode.Name, name = pc.Name, number = pc.Number,
+                        targets = pc.TargetInterfaces.Select(i => i.Name).ToList()
+                    });
                     foreach (var target in pc.TargetInterfaces)
                         Console.WriteLine($"    target \"{target.Name}\"");
                 }
@@ -36,6 +42,13 @@ namespace OpennessCli
 
         public static int Download(Session session, Args args)
         {
+            if (args.Has("list-answers"))
+            {
+                Answers.List();
+                return 0;
+            }
+
+            var answers = new Answers(args);
             var modeName = args.NeedOption("mode");
             var interfaceName = args.NeedOption("interface");
             if (!int.TryParse(args.Get("number", "1"), out var number)) throw new UsageException("--number takes a number");
@@ -59,30 +72,23 @@ namespace OpennessCli
             var options = args.Has("changes") ? DownloadOptions.SoftwareOnlyChanges : DownloadOptions.Software;
             if (args.Has("hardware")) options |= DownloadOptions.Hardware;
 
-            var password = Password();
-            var unanswered = new List<string>();
-            configuration.OnlineLegitimation += online => Legitimate(online, password, args.Has("trust-plc"));
+            configuration.OnlineLegitimation +=
+                online => Legitimate(online, Answers.Password(null), args.Has("trust-plc"));
 
-            var result = provider.Download(target,
-                pre => Answer(pre, password, args.Has("allow-stop"), !args.Has("no-start"), unanswered),
-                post => Answer(post, password, args.Has("allow-stop"), !args.Has("no-start"), unanswered),
-                options);
+            var result = provider.Download(target, answers.Answer, answers.Answer, options);
 
-            Print(result.Messages, 0);
+            var messages = new List<object>();
+            Print(result.Messages, 0, messages);
+            Reply.Data = new
+            {
+                state = result.State.ToString(),
+                errors = result.ErrorCount,
+                warnings = result.WarningCount,
+                messages
+            };
             Console.WriteLine($"{result.State}: {result.ErrorCount} error(s), {result.WarningCount} warning(s)");
-            foreach (var message in unanswered.Distinct())
-                Console.Error.WriteLine("left unanswered: " + message);
+            answers.Report();
             return result.ErrorCount == 0 ? 0 : 1;
-        }
-
-        private static SecureString Password()
-        {
-            var text = Environment.GetEnvironmentVariable("TIA_PLC_PASSWORD");
-            if (string.IsNullOrEmpty(text)) return null;
-            var secure = new SecureString();
-            foreach (var c in text) secure.AppendChar(c);
-            secure.MakeReadOnly();
-            return secure;
         }
 
         private static void Legitimate(OnlineConfiguration online, SecureString password, bool trust)
@@ -100,44 +106,16 @@ namespace OpennessCli
             }
         }
 
-        // Only the questions of an ordinary download are answered. Anything that would delete data,
-        // overwrite a memory card or reset the module keeps TIA's default, which aborts if it must.
-        private static void Answer(DownloadConfiguration question, SecureString password, bool allowStop, bool start,
-            List<string> unanswered)
-        {
-            switch (question)
-            {
-                case StopModules stop when allowStop:
-                    stop.CurrentSelection = StopModulesSelections.StopAll;
-                    break;
-                case StopModules stop:
-                    unanswered.Add($"{stop.Message} (pass --allow-stop to stop the CPU)");
-                    break;
-                case StartModules run:
-                    if (start) run.CurrentSelection = StartModulesSelections.StartModule;
-                    break;
-                case AlarmTextLibrariesDownload texts:
-                    texts.CurrentSelection = AlarmTextLibrariesDownloadSelections.ConsistentDownload;
-                    break;
-                case DownloadCheckConfiguration check:
-                    check.Checked = true;
-                    break;
-                case DownloadPasswordConfiguration secret when password != null:
-                    secret.SetPassword(password);
-                    break;
-                default:
-                    unanswered.Add(question.Message);
-                    break;
-            }
-        }
-
-        private static void Print(DownloadResultMessageComposition messages, int depth)
+        private static void Print(DownloadResultMessageComposition messages, int depth, List<object> all)
         {
             foreach (var message in messages)
             {
                 if (!string.IsNullOrEmpty(message.Message))
+                {
                     Console.WriteLine($"{new string(' ', depth * 2)}{message.State}: {message.Message}");
-                Print(message.Messages, depth + 1);
+                    all.Add(new { state = message.State.ToString(), text = message.Message, depth });
+                }
+                Print(message.Messages, depth + 1, all);
             }
         }
     }
