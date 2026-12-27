@@ -1,3 +1,5 @@
+> **Archived (2026-12-27): moved to [waxz/plc-coding](https://github.com/waxz/plc-coding), folder [`workbench/`](https://github.com/waxz/plc-coding/tree/main/workbench), with this history.** Development continues there. There, a download or a write to a real PLC is refused when an AI agent runs it; see its README, "Safety boundary".
+
 # tia: a command line for TIA Portal Openness
 
 A single .NET Framework 4.8 executable over the installed TIA Portal V21 Openness API.
